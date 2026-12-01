@@ -13,22 +13,6 @@ import {
   Filter
 } from 'lucide-react';
 
-/* --- EXTERNAL LIBRARIES ---
-  Note: This app uses SheetJS (XLSX) loaded via CDN for Excel parsing.
-  In a production environment, you might prefer `npm install xlsx` and import it directly.
-*/
-const LoadScripts = () => {
-  useEffect(() => {
-    if (!window.XLSX) {
-      const script = document.createElement('script');
-      script.src = "https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js";
-      script.async = true;
-      document.body.appendChild(script);
-    }
-  }, []);
-  return null;
-};
-
 /* --- HELPER FUNCTIONS --- */
 
 // Keep a missing or invalid close distinct from a genuine price.
@@ -142,52 +126,44 @@ const FileUploader = ({ onDataLoaded }) => {
   const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState(null);
 
-  const processFile = (file) => {
+  const uploadSequence = useRef(0);
+
+  const processFile = async (file) => {
+    const sequence = ++uploadSequence.current;
     setError(null);
-    const reader = new FileReader();
-    
-    reader.onload = (e) => {
-      try {
-        const data = e.target.result;
-        let parsedData = [];
 
-        if (file.name.endsWith('.csv')) {
-          parsedData = parseCSV(data);
-        } else if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
-          if (window.XLSX) {
-            const workbook = window.XLSX.read(data, { type: 'binary' });
-            const sheetName = workbook.SheetNames[0];
-            const sheet = workbook.Sheets[sheetName];
-            const jsonData = window.XLSX.utils.sheet_to_json(sheet);
-            // Normalize
-            parsedData = jsonData.map((entry, index) => ({
-              id: index,
-              date: entry.Date || entry.date || 'N/A',
-              open: entry.Open || entry.open || 0,
-              high: entry.High || entry.high || 0,
-              low: entry.Low || entry.low || 0,
-              ...normalizeClose(entry.Close ?? entry.close),
-              volume: entry.Volume || entry.volume || 0,
-            }));
-          } else {
-            throw new Error("Excel parser not loaded yet. Please wait a moment or use CSV.");
-          }
-        } else {
-          throw new Error("Unsupported file type. Please use CSV or Excel.");
+    try {
+      const extension = file.name.split('.').pop()?.toLowerCase();
+      let parsedData;
+
+      if (extension === 'csv') {
+        parsedData = parseCSV(await file.text());
+      } else if (extension === 'xlsx' || extension === 'xls') {
+        // Vite serves these chunks with the app; only Excel uploads load them.
+        const [xlsx, data] = await Promise.all([import('xlsx'), file.arrayBuffer()]);
+        if (extension === 'xls') {
+          // The ESM build needs the codepage table for legacy Excel encodings.
+          xlsx.set_cptable(await import('xlsx/dist/cpexcel.full.mjs'));
         }
-
-        if (parsedData.length === 0) throw new Error("No data found in file.");
-        onDataLoaded(parsedData, file.name);
-
-      } catch (err) {
-        setError(err.message);
+        const workbook = xlsx.read(data, { type: 'array' });
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        parsedData = sheet ? xlsx.utils.sheet_to_json(sheet).map((entry, index) => ({
+          id: index,
+          date: entry.Date || entry.date || 'N/A',
+          open: entry.Open || entry.open || 0,
+          high: entry.High || entry.high || 0,
+          low: entry.Low || entry.low || 0,
+          ...normalizeClose(entry.Close ?? entry.close),
+          volume: entry.Volume || entry.volume || 0,
+        })) : [];
+      } else {
+        throw new Error('Unsupported file type. Please use CSV or Excel.');
       }
-    };
 
-    if (file.name.endsWith('.csv')) {
-      reader.readAsText(file);
-    } else {
-      reader.readAsBinaryString(file);
+      if (!parsedData.length) throw new Error('No data found in file.');
+      if (sequence === uploadSequence.current) onDataLoaded(parsedData, file.name);
+    } catch (err) {
+      if (sequence === uploadSequence.current) setError(err.message);
     }
   };
 
@@ -233,7 +209,11 @@ const FileUploader = ({ onDataLoaded }) => {
 
       <div className="mt-4 flex justify-center">
         <button 
-          onClick={() => onDataLoaded(generateSampleData(), "Sample_S&P500.csv")}
+          onClick={() => {
+            ++uploadSequence.current;
+            setError(null);
+            onDataLoaded(generateSampleData(), "Sample_S&P500.csv");
+          }}
           className="text-blue-600 text-sm hover:underline font-medium"
         >
           Use Sample Data (S&P 500 Simulation)
@@ -472,7 +452,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-gray-50 font-sans text-gray-900">
-      <LoadScripts />
       
       {/* Header */}
       <header className="bg-white border-b border-gray-200 sticky top-0 z-20">
