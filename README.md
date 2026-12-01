@@ -4,14 +4,14 @@ MarketCleaner is a browser-based stock-data anomaly viewer. Load CSV or Excel da
 
 ## Run locally
 
-With Node.js 22 or 24 and npm:
+With Node.js 22.12+ (22.x) or 24.x and npm:
 
 ```sh
 npm ci
 npm run dev
 ```
 
-For a production bundle, run `npm run build`. To serve that bundle locally, run `npm run preview`. Excel import loads SheetJS in the browser and requires access to its CDN.
+For a production bundle, run `npm run build`. To serve that bundle locally, run `npm run preview`. Excel import uses [SheetJS 0.20.3](https://docs.sheetjs.com/docs/getting-started/installation/frameworks/) from a versioned tarball with integrity recorded in the lockfile. The browser loads its bundled parser only when opening Excel files; the running app does not need the SheetJS CDN. Dependency installation still needs access to the package sources (or an npm cache).
 
 ## Scope
 
@@ -19,7 +19,7 @@ Outlier flags are a review aid, not a guarantee that data is clean or a reason t
 
 ## Try the missing-close regression fixture
 
-Upload [fixtures/missing-close-and-real-drop.csv](fixtures/missing-close-and-real-drop.csv) with the default 10% move threshold:
+Upload [fixtures/missing-close-and-real-drop.csv](fixtures/missing-close-and-real-drop.csv) with the default 10% move threshold. To check Excel import too, save the same table as an Excel workbook (.xlsx or .xls), retaining the blank Close cell, and repeat:
 
 - November 17: `Missing close`. The row stays visible and the Close cell stays blank in the exported CSV.
 - November 16 → 17 and November 17 → 18: no returns are computed. The app does not compare November 16 directly with November 18.
