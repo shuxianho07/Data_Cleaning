@@ -12,6 +12,7 @@ import {
   Search,
   Filter
 } from 'lucide-react';
+import { orderTradingRows, spreadsheetTradingDate } from './tradingDates.js';
 
 /* --- HELPER FUNCTIONS --- */
 
@@ -33,7 +34,7 @@ const displayClose = (close) => Number.isFinite(close) ? close.toFixed(2) : '—
 const parseCSV = (text) => {
   const lines = text.split('\n').filter(l => l.trim());
   if (!lines.length) return [];
-  const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
+  const headers = lines[0].split(',').map(h => h.trim().replace(/^"(.*)"$/, '$1').toLowerCase());
   // Respect an explicit Close column, even when that cell is blank.
   const closeIndex = headers.includes('close') ? headers.indexOf('close') : headers.indexOf('price');
   
@@ -53,7 +54,7 @@ const parseCSV = (text) => {
     // Normalization
     return {
       id: index, // unique id for React keys
-      date: entry.date || entry.timestamp || new Date().toISOString(),
+      date: entry.date,
       open: entry.open || entry.price || 0,
       high: entry.high || entry.open || 0,
       low: entry.low || entry.open || 0,
@@ -147,9 +148,10 @@ const FileUploader = ({ onDataLoaded }) => {
         }
         const workbook = xlsx.read(data, { type: 'array' });
         const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        const date1904 = Boolean(workbook.Workbook?.WBProps?.date1904);
         parsedData = sheet ? xlsx.utils.sheet_to_json(sheet).map((entry, index) => ({
           id: index,
-          date: entry.Date || entry.date || 'N/A',
+          date: spreadsheetTradingDate(entry.Date ?? entry.date ?? entry.Timestamp ?? entry.timestamp ?? entry.Time ?? entry.time, xlsx.SSF.parse_date_code, date1904),
           open: entry.Open || entry.open || 0,
           high: entry.High || entry.high || 0,
           low: entry.Low || entry.low || 0,
@@ -161,7 +163,7 @@ const FileUploader = ({ onDataLoaded }) => {
       }
 
       if (!parsedData.length) throw new Error('No data found in file.');
-      if (sequence === uploadSequence.current) onDataLoaded(parsedData, file.name);
+      if (sequence === uploadSequence.current) onDataLoaded(orderTradingRows(parsedData), file.name);
     } catch (err) {
       if (sequence === uploadSequence.current) setError(err.message);
     }
